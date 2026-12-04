@@ -6,6 +6,19 @@ plt.rcParams["font.size"] = 10
 plt.rcParams["axes.grid"] = True
 plt.rcParams["grid.linestyle"] = ":"
 plt.rcParams["grid.alpha"] = 0.7
+
+N = 256
+T = 1.0
+dt = T / N
+
+t = np.linspace(0, T, N, endpoint=False)
+x0 = 3.0 * np.sign(np.sin(2 * np.pi * 3 * t))
+rng = np.random.default_rng(seed=4)
+noise = rng.normal(0, 0.20, N)
+x = x0 + noise
+np.savez("signal_data.npz", t=t, x=x, x0=x0)
+data = np.load("signal_data.npz")
+print("Перевірка збереження:", np.array_equal(data["t"], t) and np.array_equal(data["x"], x) and np.array_equal(data["x0"], x0))
 def dft_matrix(x: np.ndarray) -> np.ndarray:
     """Еталон векторизованого прямого ДПФ без циклів (через Broadcasting)."""
     N = x.size

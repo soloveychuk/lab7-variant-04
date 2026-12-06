@@ -20,6 +20,7 @@ x = x0 + noise
 np.savez("signal_data.npz", t=t, x=x, x0=x0)
 data = np.load("signal_data.npz")
 print("Перевірка збереження:", np.array_equal(data["t"], t) and np.array_equal(data["x"], x) and np.array_equal(data["x0"], x0))
+data.close()
 def dft_matrix(x: np.ndarray) -> np.ndarray:
     """Еталон векторизованого прямого ДПФ без циклів (через Broadcasting)."""
     N = x.size
@@ -50,7 +51,7 @@ def fft_recursive(x: np.ndarray) -> np.ndarray:
     odd = fft_recursive(x[1::2])
     # Обчислення поворотних множників
     factor = np.exp(-2j * np.pi * np.arange(N // 2) / N) * odd
-     # Об'єднання результатів
+    # Об'єднання результатів
     return np.concatenate([even + factor, even - factor])
 X_dft = dft_matrix(x)
 X_fft = fft_recursive(x)
@@ -79,3 +80,147 @@ speedup = time_dft / time_fft
 print(f"Час ДПФ: {time_dft:.6f} с")
 print(f"Час ШПФ: {time_fft:.6f} с")
 print(f"Прискорення: {speedup:.2f} разів")
+
+M_values = np.arange(1, N // 2 + 1)
+rmse_values = np.zeros(M_values.size)
+
+for i, M in enumerate(M_values):
+    x_rec = idft_approx(X_dft, M)
+    rmse_values[i] = np.sqrt(np.mean((x - x_rec) ** 2))
+
+RMSE_max = 0.45
+M_opt = M_values[rmse_values <= RMSE_max][0]
+M1 = 3
+M2 = 15
+
+x_rec1 = idft_approx(X_dft, M1)
+x_rec2 = idft_approx(X_dft, M2)
+x_rec_opt = idft_approx(X_dft, M_opt)
+
+print(f"Оптимальна кількість гармонік: {M_opt}")
+print(f"RMSE при M1: {rmse_values[M1 - 1]:.6f}")
+print(f"RMSE при M2: {rmse_values[M2 - 1]:.6f}")
+print(f"RMSE при M_opt: {rmse_values[M_opt - 1]:.6f}")
+
+
+fig, axes = plt.subplot_mosaic(
+    [
+        ["A", "A"],
+        ["B", "C"],
+        ["B", "D"]
+    ],
+    layout="constrained"
+)
+fig.suptitle(
+    "Результати спектрального аналізу ШІМ-сигналу",
+    fontsize=16,
+    fontweight="bold"
+)
+# Перший графік
+ax = axes["A"]
+
+# Зашумлений сигнал
+ax.scatter(t, x, s=10, color="gray", alpha=0.5, label="Зашумлений сигнал")
+
+# Відновлений сигнал при M1
+ax.plot(t, x_rec1, color="crimson", linestyle="--", label=f"M1 = {M1} (RMSE = {rmse_values[M1-1]:.2f})")
+
+# Відновлений сигнал при M2
+ax.plot(t, x_rec2, color="darkorange", linestyle="-.", label=f"M2 = {M2} (RMSE = {rmse_values[M2-1]:.2f})")
+
+# Відновлений сигнал при M_opt
+ax.plot(t, x_rec_opt, color="blue", linestyle="-", linewidth=2, label=f"M_opt = {M_opt} (RMSE = {rmse_values[M_opt-1]:.2f})")
+
+
+ax.set_title("Часова область: сигнал та його апроксимація")
+ax.set_xlabel("Час t, с")
+ax.set_ylabel("Напруга U, В")
+ax.set_xlim(0, T)
+ax.legend(loc="upper right", ncol=2)
+
+# Другий графік
+fs= 1 / dt
+frequencies = np.arange(N // 2 + 1) / T
+
+amplitudes = 2 / N * np.abs(X_dft[:N // 2 + 1])
+
+amplitudes[0] /= 2
+amplitudes[-1] /= 2
+ax = axes["B"]
+
+ax.bar(frequencies, amplitudes, width=0.8, color="teal", edgecolor="darkslategray")
+
+ax.set_title("Амплітудний спектр")
+ax.set_xlabel("Частота, Гц")
+ax.set_ylabel("Амплітуда, B")
+ax.set_xlim(0, fs / 2)
+ax.set_ylim(0, amplitudes.max() * 1.2)
+
+ax.annotate(
+    "Основна частота: 3 Гц",
+    xy=(3, amplitudes[3]),
+    xytext=(20, amplitudes[3]),
+    arrowprops=dict(arrowstyle="->"))
+ax.text(
+    0.98, 0.98,
+    f"Верифікація та швидкодія (N = {N_test}):\n"
+    f"Перевірка ДПФ: {np.allclose(X_dft, X_ref)}\n"
+    f"Перевірка ШПФ: {np.allclose(X_fft, X_ref)}\n"
+    f"Час ДПФ: {time_dft * 1000:.1f} мс\n"
+    f"Час ШПФ: {time_fft * 1000:.1f} мс\n"
+    f"Прискорення: {speedup:.2f}x",
+    transform=ax.transAxes,
+    ha="right",
+    va="top",
+    bbox=dict(facecolor="white", alpha=0.9)
+)
+
+# Графік 3
+ax = axes["C"]
+
+ax.plot(M_values, rmse_values, color="blue", linewidth=2, label="RMSE(M)")
+
+ax.axhline(RMSE_max, color="red", linestyle="--", label=f"Поріг RMSE = {RMSE_max}")
+
+ax.scatter(M_opt, rmse_values[M_opt - 1], color="red", s=40, zorder=5)
+ax.annotate(
+    f"M_opt = {M_opt}",
+    xy=(M_opt, rmse_values[M_opt - 1]),
+    xytext=(M_opt - 25, 0.0001),
+    arrowprops=dict(arrowstyle="->")
+)
+
+ax.set_yscale("log")
+ax.set_title("Похибка апроксимації залежно від M")
+ax.set_xlabel("Кількість гармонік M")
+ax.set_ylabel("RMSE, В")
+ax.set_xlim(1, N // 2)
+ax.legend(loc="lower left")
+
+# 4 графік
+
+residuals = x - x_rec_opt
+
+mu = np.mean(residuals)
+sigma = np.std(residuals)
+z = np.linspace(residuals.min(), residuals.max(), 300)
+
+normal_distribution = (
+    1 / (sigma * np.sqrt(2 * np.pi))* np.exp(-(z - mu)**2 / (2 * sigma**2))
+)
+ax = axes["D"]
+ax.hist(residuals, bins=18, density=True, color="deepskyblue", edgecolor="white", alpha=0.7, label="Залишки")
+
+ax.plot(z, normal_distribution, color="red", linewidth=2, label="Нормальний розподіл")
+
+ax.set_title(f"Розподіл залишків при M_opt = {M_opt}")
+ax.set_xlabel("Залишок e, В")
+ax.set_ylabel("Густина ймовірності")
+ax.legend(loc="upper right")
+fig.savefig(
+    "fourier_analysis_report.png",
+    dpi=300,
+    bbox_inches="tight"
+)
+
+plt.show()

@@ -8,6 +8,7 @@ plt.rcParams["axes.grid"] = True
 plt.rcParams["grid.linestyle"] = ":"
 plt.rcParams["grid.alpha"] = 0.7
 
+# 1. Генерація зашумленого сигналу
 N = 256
 T = 1.0
 dt = T / N
@@ -17,10 +18,14 @@ x0 = 3.0 * np.sign(np.sin(2 * np.pi * 3 * t))
 rng = np.random.default_rng(seed=4)
 noise = rng.normal(0, 0.20, N)
 x = x0 + noise
+
+# Збереження та перевірка даних
 np.savez("signal_data.npz", t=t, x=x, x0=x0)
 data = np.load("signal_data.npz")
 print("Перевірка збереження:", np.array_equal(data["t"], t) and np.array_equal(data["x"], x) and np.array_equal(data["x0"], x0))
 data.close()
+
+# 2. Пряме та обернене ДПФ
 def dft_matrix(x: np.ndarray) -> np.ndarray:
     """Еталон векторизованого прямого ДПФ без циклів (через Broadcasting)."""
     N = x.size
@@ -38,6 +43,7 @@ def idft_approx(X: np.ndarray, M: int) -> np.ndarray:
     X_trunc[-M:] = X[-M:]
     #3. Виконано обернене перетворення і повернено дійсну частину (np.real)
     return np.real(np.fft.ifft(X_trunc))
+# 3. Реалізація рекурсивного ШПФ
 def fft_recursive(x: np.ndarray) -> np.ndarray:
     """Рекурсивний алгоритм ШПФ (Кулі — Тьюкі) для N = 2^p."""
     #Реалізовано базовий випадок (N <= 1) та рекурсивне розбиття на x[::2] і x[1::2]
@@ -53,6 +59,8 @@ def fft_recursive(x: np.ndarray) -> np.ndarray:
     factor = np.exp(-2j * np.pi * np.arange(N // 2) / N) * odd
     # Об'єднання результатів
     return np.concatenate([even + factor, even - factor])
+
+# Перевірка точності
 X_dft = dft_matrix(x)
 X_fft = fft_recursive(x)
 X_ref = np.fft.fft(x)
@@ -81,6 +89,7 @@ print(f"Час ДПФ: {time_dft:.6f} с")
 print(f"Час ШПФ: {time_fft:.6f} с")
 print(f"Прискорення: {speedup:.2f} разів")
 
+# 4. Дослідження похибки апроксимації
 M_values = np.arange(1, N // 2 + 1)
 rmse_values = np.zeros(M_values.size)
 
@@ -88,11 +97,13 @@ for i, M in enumerate(M_values):
     x_rec = idft_approx(X_dft, M)
     rmse_values[i] = np.sqrt(np.mean((x - x_rec) ** 2))
 
+# Пошук мінімального M із допустимою похибкою
 RMSE_max = 0.45
 M_opt = M_values[rmse_values <= RMSE_max][0]
+
 M1 = 3
 M2 = 15
-
+# Відновлення сигналів для побудови графіків
 x_rec1 = idft_approx(X_dft, M1)
 x_rec2 = idft_approx(X_dft, M2)
 x_rec_opt = idft_approx(X_dft, M_opt)
@@ -102,7 +113,7 @@ print(f"RMSE при M1: {rmse_values[M1 - 1]:.6f}")
 print(f"RMSE при M2: {rmse_values[M2 - 1]:.6f}")
 print(f"RMSE при M_opt: {rmse_values[M_opt - 1]:.6f}")
 
-
+# 5. Візуалізація
 fig, axes = plt.subplot_mosaic(
     [
         ["A", "A"],
@@ -144,6 +155,7 @@ frequencies = np.arange(N // 2 + 1) / T
 
 amplitudes = 2 / N * np.abs(X_dft[:N // 2 + 1])
 
+# Коригування постійної складової та частоти Найквіста
 amplitudes[0] /= 2
 amplitudes[-1] /= 2
 ax = axes["B"]
@@ -156,11 +168,14 @@ ax.set_ylabel("Амплітуда, B")
 ax.set_xlim(0, fs / 2)
 ax.set_ylim(0, amplitudes.max() * 1.2)
 
+# Позначення основної частоти
 ax.annotate(
     "Основна частота: 3 Гц",
     xy=(3, amplitudes[3]),
     xytext=(20, amplitudes[3]),
     arrowprops=dict(arrowstyle="->"))
+
+# Інформаційний блок
 ax.text(
     0.98, 0.98,
     f"Верифікація та швидкодія (N = {N_test}):\n"
@@ -182,6 +197,7 @@ ax.plot(M_values, rmse_values, color="blue", linewidth=2, label="RMSE(M)")
 
 ax.axhline(RMSE_max, color="red", linestyle="--", label=f"Поріг RMSE = {RMSE_max}")
 
+# Позначення оптимальної точки
 ax.scatter(M_opt, rmse_values[M_opt - 1], color="red", s=40, zorder=5)
 ax.annotate(
     f"M_opt = {M_opt}",
@@ -203,8 +219,9 @@ residuals = x - x_rec_opt
 
 mu = np.mean(residuals)
 sigma = np.std(residuals)
-z = np.linspace(residuals.min(), residuals.max(), 300)
 
+# Обчислення теоретичної кривої нормального розподілу
+z = np.linspace(residuals.min(), residuals.max(), 300)
 normal_distribution = (
     1 / (sigma * np.sqrt(2 * np.pi))* np.exp(-(z - mu)**2 / (2 * sigma**2))
 )
@@ -217,6 +234,8 @@ ax.set_title(f"Розподіл залишків при M_opt = {M_opt}")
 ax.set_xlabel("Залишок e, В")
 ax.set_ylabel("Густина ймовірності")
 ax.legend(loc="upper right")
+
+# Збереження та відображення графічного звіту
 fig.savefig(
     "fourier_analysis_report.png",
     dpi=300,
